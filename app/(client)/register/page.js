@@ -1,6 +1,6 @@
 "use client";
 import React from "react";
-import { Button, Skeleton, Input, Textarea, DatePicker, Spinner, useToast } from "@heroui/react";
+import { Button, Skeleton, Input, Textarea, DatePicker, Spinner, useToast, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Switch } from "@heroui/react";
 import { FaChevronLeft } from "react-icons/fa";
 import { useRouter } from "next/navigation";
 import { Card, CardBody, Divider, Image, CardFooter } from "@heroui/react";
@@ -32,6 +32,7 @@ export default function MagazineList() {
   const supabase = createClient();
   const [topCards, setTopCards] = useState([]);
   const [visibleTopCards, setVisibleTopCards] = useState([]);
+  const [showIntro, setShowIntro] = useState(true);
 
   const genres = [
     { id: 1, name: "현대미술" },
@@ -55,7 +56,7 @@ export default function MagazineList() {
         return;
       }
 
-      // profiles 테이블에서 사용자 정보 검색
+      // 작가 신청/승인 여부 확인을 위해 전체 프로필 정보 조회
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .select('*')
@@ -65,6 +66,27 @@ export default function MagazineList() {
       if (profileError) {
         console.log('프로필 정보를 가져오는 중 오류 발생:', profileError);
         setIsLoading(false);
+        return;
+      }
+
+      // 1) 이미 승인된 작가인 경우
+      if (profileData?.isArtistApproval === true) {
+        alert('이미 승인된 작가 계정입니다. 마이페이지로 이동합니다.');
+        router.replace('/mypage/success');
+        return;
+      }
+
+      // 2) 반려(거절)된 경우
+      if (profileData?.is_artist_rejected === true) {
+        alert('작가 신청이 반려되었습니다. 마이페이지에서 정보를 수정 후 재신청해 주세요.');
+        router.replace('/mypage/success');
+        return;
+      }
+
+      // 3) 신청은 했으나 아직 승인 대기 중인 경우
+      if (profileData?.isArtist === true && profileData?.isArtistApproval === false) {
+        alert('작가 신청이 접수되어 승인 대기 중입니다. 마이페이지로 이동합니다.');
+        router.replace('/mypage/success');
         return;
       }
 
@@ -147,6 +169,41 @@ export default function MagazineList() {
     setVisibleCount(newVisibleCount);
   };
 
+  // 브라우저에서 WebP 변환 함수 (최대 1200px 리사이즈 적용)
+  async function fileToWebP(file) {
+    return new Promise((resolve) => {
+      const img = new window.Image();
+      const reader = new FileReader();
+      reader.onload = (e) => { img.src = e.target.result; };
+      img.onload = () => {
+        // 최대 크기 제한
+        const maxSize = 1200;
+        let targetW = img.width;
+        let targetH = img.height;
+        if (img.width > maxSize || img.height > maxSize) {
+          if (img.width > img.height) {
+            targetW = maxSize;
+            targetH = Math.round(img.height * (maxSize / img.width));
+          } else {
+            targetH = maxSize;
+            targetW = Math.round(img.width * (maxSize / img.height));
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        canvas.toBlob(
+          (blob) => { resolve(blob); },
+          'image/webp',
+          0.8 // 압축률(0~1)
+        );
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   const handleImageUpload = async (e) => {
     try {
       const file = e.target.files[0];
@@ -154,15 +211,26 @@ export default function MagazineList() {
 
       setIsUploading(true);
 
-      // 파일 확장자 추출
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random()}.${fileExt}`;
+      // 파일 확장자 체크 및 미리보기
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setProfileImage(reader.result);
+      };
+      reader.readAsDataURL(file);
+
+      // webp 변환
+      const webpBlob = await fileToWebP(file);
+      const fileName = `${Math.random()}.webp`;
       const filePath = `${fileName}`;
 
-      // Supabase Storage에 이미지 업로드
+      // Supabase Storage에 webp 업로드
       const { error: uploadError } = await supabase.storage
         .from('avatars')
-        .upload(filePath, file);
+        .upload(filePath, webpBlob, {
+          contentType: 'image/webp',
+          cacheControl: '3600',
+          upsert: false
+        });
 
       if (uploadError) {
         throw uploadError;
@@ -236,18 +304,27 @@ export default function MagazineList() {
       const genreName = genres.find(g => g.id === selectedGenre)?.name || "";
 
       // profiles 테이블 업데이트
+      const updatePayload = {
+        isArtist: true,
+        artist_name: artistName,
+        artist_phone: artistPhone,
+        artist_intro: artistIntro,
+        artist_birth: birthDate,
+        artist_genre: genreName,
+        artist_proof: artistProof,
+        avatar_url: profileImage,
+        is_artist_rejected: false,
+        reject_reason: null,
+      };
+
+      if (!isEdit) {
+        // 신규 등록 시에만 승인 상태 false 로 설정
+        updatePayload.isArtistApproval = false;
+      }
+
       const { error: updateError } = await supabase
         .from('profiles')
-        .update({
-          isArtist: true,
-          artist_name: artistName,
-          artist_phone: artistPhone,
-          artist_intro: artistIntro,
-          artist_birth: birthDate,  // 문자열 형태로 저장
-          artist_genre: genreName,
-          artist_proof: artistProof,
-          avatar_url: profileImage
-        })
+        .update(updatePayload)
         .eq('id', user.id);
 
       if (updateError) {
@@ -302,6 +379,26 @@ export default function MagazineList() {
         </div>
       ) : (
         <>
+          {/* 작가 등록 안내 모달 */}
+          <Modal isOpen={showIntro} onClose={() => setShowIntro(false)} size="lg" scrollBehavior="inside">
+            <ModalContent>
+              <ModalHeader className="font-bold text-lg">📌 작가 등록 전 꼭 확인해주세요</ModalHeader>
+              <ModalBody className="space-y-3 text-sm leading-relaxed max-h-[60vh] overflow-auto">
+                <p>본 플랫폼은 작가와 구매자가 직접 메시지로 소통해 직거래하는 시스템입니다.</p>
+                <p>작품 등록 및 연결은 무료이며, 저희가 <b>중개하거나 수수료를 받지 않습니다.</b></p>
+                <p>구매자는 작가님과 직접 거래하거나, 연결된 갤러리를 통해 위탁 판매하실 수 있습니다.</p>
+                <p>저작권은 전적으로 작가님께 있으며, 플랫폼은 <b>2차 가공 또는 상업적 활용을 하지 않습니다.</b></p>
+                <p>등록하신 작품 이미지는 플랫폼 내부에서만 노출되며, 외부로 공유되거나 사용되지 않습니다.</p>
+                <p>타사 플랫폼처럼 작가와의 계약 체결 없이 이용 가능하니, 안심하고 등록해 주세요.</p>
+                <p>추후에는 작품 설치 지원, 에스크로 연계 등의 기능도 순차적으로 제공될 예정입니다.</p>
+                <p className="pt-2">감사합니다.<br/>– 미술예술랭 드림</p>
+              </ModalBody>
+              <ModalFooter>
+                <Button color="primary" onPress={() => setShowIntro(false)}>확인</Button>
+              </ModalFooter>
+            </ModalContent>
+          </Modal>
+
           <div className="bg-white flex items-center w-[90%] justify-between">
             <Button
               isIconOnly

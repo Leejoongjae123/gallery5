@@ -6,6 +6,7 @@ import { IoMdPin } from "react-icons/io";
 import { FaRegStar } from "react-icons/fa";
 import { FaRegBookmark, FaBookmark } from "react-icons/fa6";
 import Link from "next/link";
+import Image from "next/image";
 import { FaPlusCircle } from "react-icons/fa";
 import { FaStar } from "react-icons/fa";
 import { FaMap } from "react-icons/fa";
@@ -37,6 +38,11 @@ const containerVariants = {
   }
 };
 
+// 이미지 URL 반환 (없으면 기본 이미지)
+function getImageUrl(url) {
+  return url || "/images/noimage.jpg";
+}
+
 export function ExhibitionCards({
   exhibitions,
   user,
@@ -66,28 +72,39 @@ export function ExhibitionCards({
             <motion.div
               key={index}
               variants={cardVariants}
-              className="w-full"
+              className="w-full relative"
             >
               <Card classNames={{body: 'px-2 py-1 '}} shadow="sm">
                 <Link href={`/exhibition/${exhibition.id}`}>
                   <CardBody className="grid grid-cols-7 items-center justify-center gap-x-3">
                     <div className="col-span-2">
-                      <img
-                        src={exhibition.photo || "/images/noimage.jpg"}
+                      <div className="w-20 h-20 relative">
+                        <Image
+                          src={getImageUrl(exhibition.photo)}
                         alt={exhibition.title}
-                        className="w-20 h-20 object-cover rounded"
+                          fill
+                          className="object-cover rounded"
                       />
+                      </div>
                     </div>
 
                     <div className="flex flex-col col-span-5">
                       <div className="flex flex-row justify-between items-start">
-                        <div className="flex flex-col">
-                          <div className="text-[10px]">{exhibition.name||'없음'}</div>
-                          <div className="text-[12px] font-bold">
+                        <div className="flex flex-col flex-1">
+                          <div className="text-[10px] text-gray-500">
+                            {exhibition.naver_gallery_url?.name || exhibition.gallery?.name || '미등록'}
+                          </div>
+                          <div className="text-base font-semibold">
+                            {exhibition.name}
+                          </div>
+                          <div className="text-[12px] font-bold mb-2">
                             {exhibition.contents}
                           </div>
+                          <div className="flex items-center w-full">
+                            <Divider orientation="horizontal" className="bg-gray-300 mb-2 w-full" />
+                          </div>
                         </div>
-                        <div onClick={(e) => toggleBookmark(e, exhibition)}
+                        <div className="flex-shrink-0 ml-2" onClick={(e) => toggleBookmark(e, exhibition)}
                              aria-label={isBookmarked(exhibition.id) ? "북마크 삭제" : "북마크 추가"}
                              role="button"
                              tabIndex={0}
@@ -100,42 +117,30 @@ export function ExhibitionCards({
                         </div>
                       </div>
 
-                      <Divider
-                        orientation="horizontal"
-                        className=" bg-gray-300"
-                      />
-                      <div className="text-xs flex flex-col mt-2">
+                      <div className="text-xs flex flex-col mt-0">
                         <div className="flex flex-row gap-1 text-[10px]">
-                          <FaCalendar className="w-3 h-3 text-[#007AFF]" />
-
-                          {exhibition.start_date?.replace(
-                            /(\d{4})(\d{2})(\d{2})/,
-                            "$1년$2월$3일"
-                          )}{" "}
-                          ~{" "}
-                          {exhibition.end_date?.replace(
-                            /(\d{4})(\d{2})(\d{2})/,
-                            "$1년$2월$3일"
-                          )}
+                          <FaCalendar className="text-[#007AFF] w-[12px] h-[12px] align-middle relative top-[1px]" />
+                          {exhibition.start_date?.replace(/(\d{4})(\d{2})(\d{2})/, "$1년$2월$3일")} ~ {exhibition.end_date?.replace(/(\d{4})(\d{2})(\d{2})/, "$1년$2월$3일")}
                         </div>
                         <div className="flex flex-row gap-1 text-[10px]">
-                          <FaMoneyBillWaveAlt className="w-3 h-3 text-[#007AFF]" />
-                          
-                          {exhibition.price
-                            ?.toString()
-                            .replace(/\B(?=(\d{3})+(?!\d))/g, ",")}{" "}
-                          원
+                          <FaMoneyBillWaveAlt className="text-[#007AFF] w-[12px] h-[12px] align-middle relative top-[2px]" />
+                          {exhibition.price?.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")} 원
                         </div>
                         <div className="flex flex-row gap-1 text-[10px]">
-                          <FaStar className="w-3 h-3 text-[#007AFF]" />
-                          
-                          {exhibition.review_average === 0 ? "1.0" : exhibition.review_average?.toFixed(1) || "1.0"} (
-                          {exhibition.review_count || 0})
+                          <FaStar className="text-[#007AFF] w-[12px] h-[12px] align-middle relative top-[1px]" />
+                          {exhibition.review_average === 0 ? "1.0" : exhibition.review_average?.toFixed(1) || "1.0"} ({exhibition.review_count || 0})
                         </div>
                       </div>
                     </div>
                   </CardBody>
                 </Link>
+                {(() => {
+                  const parseDate=(s)=>{if(!s) return null; if(s.includes('-')) return new Date(s); const y=s.slice(0,4); const m=s.slice(4,6); const d=s.slice(6,8); return new Date(`${y}-${m}-${d}`);} ;
+                  const diff=(()=>{const dt=parseDate(exhibition.end_date); if(!dt||isNaN(dt)) return null; return Math.ceil((dt-new Date())/86400000);})();
+                  return diff&&diff>0&&diff<=3? (
+                    <div className="absolute bottom-2 right-2 px-1.5 py-0.5 border border-gray-400 rounded text-[10px] text-red-500 bg-white/80 backdrop-blur-sm font-semibold">종료 D-{diff}</div>
+                  ):null;
+                })()}
               </Card>
             </motion.div>
           ))}

@@ -94,6 +94,7 @@ export function MagazineList({
   // 페이지 변경 처리 함수
   const handlePageChange = (newPage) => {
     setPage(newPage);
+    onSelectionChange(new Set()); // 페이지 바뀌면 선택 초기화
   };
 
   // 매거진 선택 처리
@@ -103,9 +104,12 @@ export function MagazineList({
 
     if (selectedKey) {
       const magazine = magazines.find((m) => m.id === Number(selectedKey));
-      if (magazine) onSelectMagazine(magazine);
+      if (magazine) onSelectMagazine({ ...magazine });
     }
   };
+
+  // 검색어 변경 시 선택 해제
+  useEffect(()=>{ onSelectionChange(new Set()); },[search]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -145,14 +149,25 @@ export function MagazineList({
           <TableColumn className="w-1/4">제목</TableColumn>
           <TableColumn className="w-1/4">부제목</TableColumn>
           <TableColumn className="w-1/4">내용</TableColumn>
+          <TableColumn className="w-1/4">작성일</TableColumn>
         </TableHeader>
         <TableBody>
           {magazines.map((magazine) => (
-            <TableRow key={magazine.id}>
+            <TableRow
+              key={magazine.id}
+              onClick={() => {
+                const keySet = new Set([magazine.id]);
+                onSelectionChange(keySet);
+                onSelectMagazine({ ...magazine });
+              }}
+            >
               <TableCell>{magazine.title}</TableCell>
               <TableCell>{magazine.subtitle}</TableCell>
               <TableCell className="overflow-hidden whitespace-nowrap text-ellipsis max-w-[200px]" title={magazine.content}>
                 {magazine.contents}
+              </TableCell>
+              <TableCell>
+                {magazine.created_at ? new Date(magazine.created_at).toLocaleString("ko-KR") : "-"}
               </TableCell>
             </TableRow>
           ))}
